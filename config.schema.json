@@ -1,0 +1,24 @@
+{
+  "pluginAlias": "DiagralEOne",
+  "pluginType": "platform",
+  "singular": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "title": "Nom", "type": "string", "default": "Alarme Diagral", "required": true },
+      "serialId": { "title": "Numéro de série de la box (14 caractères, étiquette sous la DIAG56AAX)", "type": "string", "required": true },
+      "pinCode": { "title": "Code PIN maître", "type": "string", "required": true },
+      "username": { "title": "Email du compte Diagral (première configuration uniquement)", "type": "string" },
+      "password": { "title": "Mot de passe Diagral (première configuration uniquement)", "type": "string" },
+      "apiKey": { "title": "Clé API (optionnel)", "type": "string" },
+      "secretKey": { "title": "Clé secrète (optionnel)", "type": "string" },
+      "pollInterval": { "title": "Intervalle d'interrogation (s, min 15)", "type": "integer", "default": 60, "minimum": 15 },
+      "stayMode": { "title": "Mode HomeKit « Domicile »", "type": "string", "default": "presence",
+        "oneOf": [{"title":"Présence","enum":["presence"]},{"title":"Marche partielle 1","enum":["partial_start_1"]},{"title":"Marche partielle 2","enum":["partial_start_2"]},{"title":"Marche totale","enum":["start"]},{"title":"Désactivé","enum":["none"]}] },
+      "awayMode": { "title": "Mode HomeKit « Absent »", "type": "string", "default": "start",
+        "oneOf": [{"title":"Marche totale","enum":["start"]},{"title":"Présence","enum":["presence"]},{"title":"Marche partielle 1","enum":["partial_start_1"]},{"title":"Marche partielle 2","enum":["partial_start_2"]},{"title":"Désactivé","enum":["none"]}] },
+      "nightMode": { "title": "Mode HomeKit « Nuit »", "type": "string", "default": "partial_start_1",
+        "oneOf": [{"title":"Marche partielle 1","enum":["partial_start_1"]},{"title":"Marche partielle 2","enum":["partial_start_2"]},{"title":"Présence","enum":["presence"]},{"title":"Marche totale","enum":["start"]},{"title":"Désactivé","enum":["none"]}] }
+    }
+  }
+}

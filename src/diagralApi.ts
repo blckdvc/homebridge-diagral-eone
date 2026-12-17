@@ -1,0 +1,93 @@
+import { createHmac } from 'node:crypto';
+import { BASE_URL } from './settings';
+
+export type DiagralStatus = 'OFF' | 'GROUP' | 'TEMPO_GROUP' | 'PRESENCE' | string;
+export interface SystemStatus { status: DiagralStatus; activatedGroups: number[] }
+export interface AlarmConfiguration {
+  groups?: { index: number; name?: string }[];
+  presenceGroup?: number[];
+  partialGroup1?: number[];
+  partialGroup2?: number[];
+}
+export type SystemAction = 'start' | 'stop' | 'presence' | 'partial_start_1' | 'partial_start_2';
+
+export class DiagralApiError extends Error {
+  constructor(message: string, public readonly status?: number) { super(message); }
+}
+
+export interface DiagralCredentials {
+  username?: string;
+  password?: string;
+  serialId: string;
+  pinCode: string;
+  apiKey?: string;
+  secretKey?: string;
+}
+
+/** Signature as documented by the Diagral API: HMAC-SHA256(secret, `${ts}.${serial}.${apiKey}`). */
+export function hmacSignature(ts: string, serial: string, apiKey: string, secret: string): string {
+  return createHmac('sha256', secret).update(`${ts}.${serial}.${apiKey}`).digest('hex');
+}
+
+export class DiagralApi {
+  constructor(private readonly c: DiagralCredentials, private readonly fetchImpl: typeof fetch = fetch) {}
+
+  private async request<T>(method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<T> {
+    const res = await this.fetchImpl(`${BASE_URL}/${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await res.text();
+    let data: any = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { /* non JSON */ }
+    if (!res.ok) {
+      throw new DiagralApiError(`HTTP ${res.status} on ${method} ${path}: ${data?.detail ?? text.slice(0, 200)}`, res.status);
+    }
+    return data as T;
+  }
+
+  /** One-shot: creates an API key/secret from account credentials. Store them, do not log them. */
+  async createApiKey(): Promise<{ apiKey: string; secretKey: string }> {
+    if (!this.c.username || !this.c.password) throw new DiagralApiError('username/password required to create an API key');
+    const login = await this.request<any>('POST', 'users/authenticate/login?vendor=DIAGRAL',
+      {}, { username: this.c.username, password: this.c.password });
+    const token = login.access_token ?? login.accessToken;
+    if (!token) throw new DiagralApiError('login succeeded but no access token returned');
+    const k = await this.request<any>('POST', 'users/api_key', { Authorization: `Bearer ${token}` }, { serial_id: this.c.serialId });
+    const apiKey = k.api_key ?? k.apiKey;
+    const secretKey = k.secret_key ?? k.secretKey;
+    if (!apiKey || !secretKey) throw new DiagralApiError('API key creation returned no key/secret');
+    return { apiKey, secretKey };
+  }
+
+  private signed(withPin = true): Record<string, string> {
+    const { apiKey, secretKey, serialId, pinCode } = this.c;
+    if (!apiKey || !secretKey) throw new DiagralApiError('API key/secret not configured');
+    const ts = String(Math.floor(Date.now() / 1000));
+    const h: Record<string, string> = {
+      'X-HMAC': hmacSignature(ts, serialId, apiKey, secretKey),
+      'X-TIMESTAMP': ts,
+      'X-APIKEY': apiKey,
+    };
+    if (withPin) h['X-PIN-CODE'] = pinCode;
+    return h;
+  }
+
+  getConfiguration(): Promise<AlarmConfiguration> {
+    return this.request('GET', `systems/${this.c.serialId}/configurations`, this.signed(false));
+  }
+  getStatus(): Promise<SystemStatus> {
+    return this.request('GET', `systems/${this.c.serialId}/status`, this.signed());
+  }
+  action(a: SystemAction): Promise<SystemStatus> {
+    return this.request('POST', `systems/${this.c.serialId}/${a}`, this.signed());
+  }
+  activateGroups(groups: number[]): Promise<SystemStatus> {
+    return this.request('POST', `systems/${this.c.serialId}/activate_group`, this.signed(), { groups });
+  }
+  disableGroups(groups: number[]): Promise<SystemStatus> {
+    return this.request('POST', `systems/${this.c.serialId}/disable_group`, this.signed(), { groups });
+  }
+}
