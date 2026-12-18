@@ -3,3 +3,4 @@ dist/
 *.log
 diagral-eone-keys.json
 .env
+*.tgz

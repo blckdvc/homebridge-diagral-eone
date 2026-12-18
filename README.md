@@ -1,4 +1,4 @@
-# homebridge-diagral-eone
+# @blckdvc/homebridge-diagral-eone
 
 Plugin Homebridge pour les alarmes **Diagral e-One** (box **DIAG56AAX**), exposées dans Apple Maison comme un système de sécurité. Portage du plugin Jeedom, mais basé sur l'**API cloud officielle** Diagral (la même que `pydiagral`), pas sur l'ancienne API PHP non officielle.
 

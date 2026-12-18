@@ -59,9 +59,22 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
     this.api_ = api;
     this.alarmConfig = await api.getConfiguration();
     this.setupAccessory();
-    await this.refresh();
+    // The cloud may be unable to reach the box right now: keep polling instead of giving up.
+    try { await this.refresh(); } catch (e: any) {
+      if (this.pinRejected(e)) return;
+      this.log.warn('First status read failed, will retry:', e.message);
+    }
     const every = Math.max(15, this.config.pollInterval ?? 60);
-    this.timer = setInterval(() => this.refresh().catch((e) => this.log.warn('Refresh failed:', e.message)), every * 1000);
+    this.timer = setInterval(() => this.refresh().catch((e) => { if (!this.pinRejected(e)) this.log.warn('Refresh failed:', e.message); }), every * 1000);
+  }
+
+  /** A rejected PIN must not be retried: repeated wrong codes can lock the alarm. Stops all calls until restart. */
+  private pinRejected(e: any): boolean {
+    if (e?.status !== 401) return false;
+    if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
+    this.api_ = undefined;
+    this.log.error('Diagral rejected the request (HTTP 401:', e.message, '). Polling stopped: fix pinCode in the plugin settings, then restart Homebridge.');
+    return true;
   }
 
   // ---- HomeKit mapping -----------------------------------------------------------------
@@ -111,7 +124,7 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
       this.lastTarget = target;
       this.apply(st);
     } catch (e: any) {
-      this.log.error('Command failed:', e.message);
+      if (!this.pinRejected(e)) this.log.error('Command failed:', e.message);
       throw new this.hap.hap.HapStatusError(this.hap.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     }
   }
@@ -131,7 +144,12 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
       case 'TEMPO_GROUP': {
         const night = this.config.nightMode ?? 'partial_start_1';
         const p = night === 'partial_start_2' ? this.alarmConfig.partialGroup2 : this.alarmConfig.partialGroup1;
-        const isNight = (night === 'partial_start_1' || night === 'partial_start_2') && this.sameSet(g, p);
+        // When the partial set is every group (single-group install), total and partial look the same:
+        // show Night only if Night is what HomeKit last asked for.
+        const all = (this.alarmConfig.groups ?? []).map((x) => x.index);
+        const ambiguous = this.sameSet(p, all);
+        const isNight = (night === 'partial_start_1' || night === 'partial_start_2') && this.sameSet(g, p)
+          && (!ambiguous || this.lastTarget === this.Char.SecuritySystemTargetState.NIGHT_ARM);
         const mode = isNight ? C.NIGHT_ARM : C.AWAY_ARM;
         // TEMPO_GROUP = exit delay running: the target is armed, the current state stays unchanged.
         return { current: st.status === 'TEMPO_GROUP' ? (this.lastCurrent ?? C.DISARMED) : mode, target: mode };

@@ -78,16 +78,22 @@ export class DiagralApi {
   getConfiguration(): Promise<AlarmConfiguration> {
     return this.request('GET', `systems/${this.c.serialId}/configurations`, this.signed(false));
   }
+  /** The API answers in snake_case ({"status":"OFF","activated_groups":[]}). */
+  private async statusCall(method: string, path: string, body?: unknown): Promise<SystemStatus> {
+    const r = await this.request<any>(method, path, this.signed(), body);
+    return { status: r.status, activatedGroups: r.activated_groups ?? r.activatedGroups ?? [] };
+  }
+
   getStatus(): Promise<SystemStatus> {
-    return this.request('GET', `systems/${this.c.serialId}/status`, this.signed());
+    return this.statusCall('GET', `systems/${this.c.serialId}/status`);
   }
   action(a: SystemAction): Promise<SystemStatus> {
-    return this.request('POST', `systems/${this.c.serialId}/${a}`, this.signed());
+    return this.statusCall('POST', `systems/${this.c.serialId}/${a}`);
   }
   activateGroups(groups: number[]): Promise<SystemStatus> {
-    return this.request('POST', `systems/${this.c.serialId}/activate_group`, this.signed(), { groups });
+    return this.statusCall('POST', `systems/${this.c.serialId}/activate_group`, { groups });
   }
   disableGroups(groups: number[]): Promise<SystemStatus> {
-    return this.request('POST', `systems/${this.c.serialId}/disable_group`, this.signed(), { groups });
+    return this.statusCall('POST', `systems/${this.c.serialId}/disable_group`, { groups });
   }
 }
