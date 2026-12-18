@@ -26,12 +26,14 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
   private lastTarget?: number;
   private lastCurrent?: number;
   private timer?: NodeJS.Timeout;
+  private retry?: NodeJS.Timeout;
+  private serial = '';
 
   constructor(private readonly log: Logger, private readonly config: DiagralConfig, private readonly hap: API) {
     this.Service = hap.hap.Service;
     this.Char = hap.hap.Characteristic;
-    hap.on('didFinishLaunching', () => { this.start().catch((e) => this.log.error('Startup failed:', e.message)); });
-    hap.on('shutdown', () => this.timer && clearInterval(this.timer));
+    hap.on('didFinishLaunching', () => { void this.boot(); });
+    hap.on('shutdown', () => { if (this.timer) clearInterval(this.timer); if (this.retry) clearTimeout(this.retry); });
   }
 
   configureAccessory(accessory: PlatformAccessory): void { this.cached.push(accessory); }
@@ -39,9 +41,21 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
   // ---- startup -------------------------------------------------------------------------
   private keyFile(): string { return join(this.hap.user.storagePath(), 'diagral-eone-keys.json'); }
 
+  /** Runs start() and never throws: a temporary failure (network down at boot) is retried, a rejected credential is not. */
+  private async boot(): Promise<void> {
+    try { await this.start(); } catch (e: any) {
+      if (this.pinRejected(e)) return;
+      this.log.error('Startup failed, retrying in 60 s:', e?.message ?? e);
+      this.retry = setTimeout(() => { void this.boot(); }, 60_000);
+    }
+  }
+
   private async start(): Promise<void> {
-    const { serialId, pinCode } = this.config;
-    if (!serialId || !pinCode) { this.log.error('serialId and pinCode are required'); return; }
+    const serialId = String(this.config.serialId ?? '').trim().toUpperCase();
+    const pinCode = String(this.config.pinCode ?? '').trim();
+    this.serial = serialId;
+    if (!serialId || !pinCode) { this.log.error('Not configured: the box serial number and the PIN code are required.'); return; }
+    if (!/^\d+$/.test(pinCode)) { this.log.error('The PIN code must contain digits only: nothing was sent to Diagral.'); return; }
 
     let { apiKey, secretKey } = this.config;
     if ((!apiKey || !secretKey) && existsSync(this.keyFile())) {
@@ -68,12 +82,15 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
     this.timer = setInterval(() => this.refresh().catch((e) => { if (!this.pinRejected(e)) this.log.warn('Refresh failed:', e.message); }), every * 1000);
   }
 
-  /** A rejected PIN must not be retried: repeated wrong codes can lock the alarm. Stops all calls until restart. */
+  /**
+   * A rejected PIN, password or API key must not be retried: repeated wrong codes can lock the alarm.
+   * Stops all calls until restart.
+   */
   private pinRejected(e: any): boolean {
-    if (e?.status !== 401) return false;
+    if (e?.status !== 401 && e?.status !== 403) return false;
     if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
     this.api_ = undefined;
-    this.log.error('Diagral rejected the request (HTTP 401:', e.message, '). Polling stopped: fix pinCode in the plugin settings, then restart Homebridge.');
+    this.log.error(`Diagral rejected the credentials (${e.message}). All calls are stopped: fix the plugin settings (PIN code, or email/password on first start), then restart.`);
     return true;
   }
 
@@ -88,7 +105,7 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
   }
 
   private setupAccessory(): void {
-    const uuid = this.hap.hap.uuid.generate(`diagral-${this.config.serialId}`);
+    const uuid = this.hap.hap.uuid.generate(`diagral-${this.serial}`);
     let acc = this.cached.find((a) => a.UUID === uuid);
     if (!acc) {
       acc = new this.hap.platformAccessory(this.config.name ?? 'Alarme Diagral', uuid);
@@ -97,7 +114,7 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
     acc.getService(this.Service.AccessoryInformation)!
       .setCharacteristic(this.Char.Manufacturer, 'Diagral')
       .setCharacteristic(this.Char.Model, 'e-One')
-      .setCharacteristic(this.Char.SerialNumber, this.config.serialId!);
+      .setCharacteristic(this.Char.SerialNumber, this.serial);
 
     const svc = acc.getService(this.Service.SecuritySystem) ?? acc.addService(this.Service.SecuritySystem, this.config.name ?? 'Alarme Diagral');
     const T = this.Char.SecuritySystemTargetState;

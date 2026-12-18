@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.1.6
+
+- Settings form: English labels, help texts, standard JSON Schema `required`, serial number and PIN validation.
+- Supported Node.js versions are now 22, 24 and 26 (current LTS lines).
+- README rewritten in English; continuous integration on Node 22, 24 and 26.
+
+## 0.1.5
+
+- Fix: read `activated_groups` from status responses, so partial arming is reported correctly.
+- Single-group installations: "Night" is shown only when HomeKit asked for it, "Away" otherwise.
+
+## 0.1.4
+
+- Stop every call to the Diagral cloud as soon as the PIN code is rejected, to avoid locking the alarm.
+
+## 0.1.3
+
+- Keep polling when the first status read fails (box unreachable) instead of giving up.
+
+## 0.1.2
+
+- Published as `@blckdvc/homebridge-diagral-eone`.
+
+## 0.1.1
+
+- Declare Node.js 26 as supported.
+
+## 0.1.0
+
+- Initial version: Diagral e-One alarm exposed as a HomeKit security system.

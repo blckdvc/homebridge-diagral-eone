@@ -1,33 +1,61 @@
 # @blckdvc/homebridge-diagral-eone
 
-Plugin Homebridge pour les alarmes **Diagral e-One** (box **DIAG56AAX**), exposées dans Apple Maison comme un système de sécurité. Portage du plugin Jeedom, mais basé sur l'**API cloud officielle** Diagral (la même que `pydiagral`), pas sur l'ancienne API PHP non officielle.
+Homebridge plugin for **Diagral e-One** alarms (box **DIAG56AAX**), exposed in Apple Home as a security system. It talks to the official Diagral cloud API (the same one used by [`pydiagral`](https://github.com/mguyard/pydiagral)).
 
-> Projet indépendant, non affilié à Diagral. Une alarme est un équipement de sécurité : l'utilisation se fait à vos risques.
+> Independent project, not affiliated with Diagral. An alarm is a security device: use at your own risk.
 
-## Prérequis
-- Box Diagral DIAG56AAX et compte Diagral.
-- Numéro de série de la box (14 caractères, étiquette QR code à l'intérieur de la box).
-- Code PIN maître.
+## Requirements
+
+- A Diagral DIAG56AAX box, connected to the Internet, and a Diagral account.
+- The box serial number: 14 characters, on the QR code label inside the box.
+- The master PIN code: the one you type in the Diagral e-One app to reach the alarm.
+- Homebridge 1.8 or 2.x, Node.js 22, 24 or 26.
+
+## Installation
+
+Search for `@blckdvc/homebridge-diagral-eone` in the Homebridge UI plugins tab, or:
+
+```sh
+npm install -g @blckdvc/homebridge-diagral-eone
+```
 
 ## Configuration
-Dans Homebridge UI : renseigner `serialId`, `pinCode`, puis **une seule fois** `username` / `password`. Le plugin crée une clé API, la stocke dans `diagral-eone-keys.json` (droits 600, dossier de stockage Homebridge). Vous pouvez ensuite retirer email et mot de passe de la configuration.
 
-| Mode HomeKit | Défaut | Action Diagral |
+Use the plugin settings form in Homebridge UI.
+
+1. Fill in the serial number and the master PIN code.
+2. For the **first start only**, fill in your Diagral account email and password.
+3. Restart. The plugin creates an API key and stores it in `diagral-eone-keys.json` (mode 600) in the Homebridge storage directory.
+4. You can then remove the email and password from the configuration.
+
+The plugin does nothing until it is configured.
+
+| HomeKit mode | Default | Diagral action |
 |---|---|---|
-| Domicile | présence | `presence` |
-| Absent | marche totale | `start` |
-| Nuit | marche partielle 1 | `partial_start_1` |
-| Désarmé | — | `stop` |
+| Home | Presence | `presence` |
+| Away | Full arming | `start` |
+| Night | Partial 1 | `partial_start_1` |
+| Off | n/a | `stop` |
 
-Chaque mode est réassignable ou désactivable.
+Each mode can be reassigned or disabled.
 
-## Fonctionnement
-- Authentification : HMAC-SHA256 de `timestamp.serial.apiKey` (en-têtes `X-HMAC`, `X-TIMESTAMP`, `X-APIKEY`, `X-PIN-CODE`).
-- Mise à jour d'état par **polling** (60 s par défaut, 15 s minimum). Le cloud Diagral limite les requêtes : ne descendez pas trop bas.
-- `TEMPO_GROUP` (temporisation de sortie) : la cible passe en armé, l'état courant ne change qu'à la fin du délai.
+## How it works
 
-## Hors périmètre actuel
-Webhooks (push), anomalies, capteurs, activation par groupes : l'API les permet (voir `diagralApi.ts`), à ajouter selon besoin.
+- Requests are signed with HMAC-SHA256 of `timestamp.serial.apiKey`.
+- State is refreshed by **polling** (60 s by default, 15 s minimum). The Diagral cloud is rate limited: do not go too low.
+- During the exit delay (`TEMPO_GROUP`), the target state is armed and the current state changes only when the delay ends.
+- If Diagral rejects the PIN code, the plugin stops every call until Homebridge restarts. Repeated wrong codes lock the alarm for several minutes, so fix the PIN before restarting.
+- If the box cannot be reached, the plugin keeps retrying at the polling interval.
+- With a single alarm group, full and partial arming are the same thing for the alarm. "Night" is then shown only when it was requested from HomeKit.
 
-## Licence
-GPL-3.0-or-later (protocole et logique dérivés de `pydiagral`, GPL-3.0).
+## Privacy
+
+The plugin only talks to the Diagral cloud (`appv3.tt-monitor.com`). No analytics, no tracking.
+
+## Not covered yet
+
+Webhooks (push updates), anomalies, sensors, arming by group.
+
+## License
+
+GPL-3.0-or-later (protocol and logic derived from `pydiagral`, GPL-3.0).
