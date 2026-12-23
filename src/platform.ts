@@ -2,7 +2,7 @@ import type { API, Characteristic, DynamicPlatformPlugin, Logger, PlatformAccess
 import { existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { DiagralApi, AlarmConfiguration, SystemAction, SystemStatus } from './diagralApi';
-import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
+import { PLATFORM_NAME, PLUGIN_NAME, pollSeconds } from './settings';
 
 type ArmMode = 'start' | 'presence' | 'partial_start_1' | 'partial_start_2' | 'none';
 
@@ -78,7 +78,7 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
       if (this.pinRejected(e)) return;
       this.log.warn('First status read failed, will retry:', e.message);
     }
-    const every = Math.max(15, this.config.pollInterval ?? 60);
+    const every = pollSeconds(this.config.pollInterval);
     this.timer = setInterval(() => this.refresh().catch((e) => { if (!this.pinRejected(e)) this.log.warn('Refresh failed:', e.message); }), every * 1000);
   }
 

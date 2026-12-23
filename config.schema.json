@@ -43,10 +43,11 @@
         "type": "string"
       },
       "pollInterval": {
-        "title": "Polling interval (seconds, minimum 15)",
+        "title": "Polling interval (seconds, 15 to 3600)",
         "type": "integer",
         "default": 60,
-        "minimum": 15
+        "minimum": 15,
+        "maximum": 3600
       },
       "stayMode": {
         "title": "HomeKit \"Home\" mode",

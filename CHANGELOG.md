@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Polling interval is now limited to 3600 seconds (settings form and code). Larger values overflowed the timer and made the plugin poll continuously.
+- README: state clearly that a triggered alarm is not reported to Apple Home.
+
 ## 0.1.6
 
 - Settings form: English labels, help texts, standard JSON Schema `required`, serial number and PIN validation.
