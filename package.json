@@ -1,7 +1,7 @@
 {
   "name": "@blckdvc/homebridge-diagral-eone",
   "displayName": "Homebridge Diagral e-One",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Homebridge plugin exposing a Diagral e-One alarm (box DIAG56AAX) as a HomeKit security system. Port of the Jeedom plugin, based on the official Diagral cloud API.",
   "author": "blckdvc (https://github.com/blckdvc)",
   "license": "GPL-3.0-or-later",
