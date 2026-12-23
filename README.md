@@ -41,9 +41,33 @@ The plugin does nothing until it is configured.
 
 Each mode can be reassigned or disabled.
 
-## No intrusion alerts
+## Intrusion alerts (optional)
 
-The plugin does **not** tell Apple Home when the alarm goes off. Home only shows the armed or disarmed state, and you will get no HomeKit notification for an intrusion. Keep relying on the Diagral e-One app, the siren and your remote monitoring for alerts.
+By default the plugin does **not** tell Apple Home when the alarm goes off: Home only shows the armed or disarmed state. With "Intrusion alerts" enabled, a triggered alarm is shown as such until it is disarmed, and Home can send you a notification.
+
+> Do not rely on it alone. The alert goes through your Internet connection, the Diagral cloud, your tunnel and Homebridge. Keep the siren, the Diagral e-One app and your remote monitoring as your main alerts.
+
+Diagral sends each alert to a public HTTPS address (a webhook), so your Homebridge machine must be reachable from the Internet. A tunnel does this without opening a port on your router. Example with [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel):
+
+1. [Install Tailscale](https://tailscale.com/docs/install/linux) on the Homebridge machine and run `sudo tailscale up`.
+2. In the Tailscale console, disable key expiry for this machine, or the tunnel will stop when the key expires. The machine name becomes public: choose a neutral one.
+3. Publish the plugin port, then read your address:
+
+   ```sh
+   sudo tailscale funnel --bg 18581
+   tailscale funnel status
+   ```
+
+4. In the plugin settings, enable "Intrusion alerts", paste the address (`https://...ts.net`) and restart Homebridge.
+5. Test without the siren: arm, then disarm from the Diagral app. Each action must appear in the Homebridge log as `Diagral notification ...`.
+
+**Never publish the Homebridge UI port (8581).**
+
+- The plugin only listens on `127.0.0.1`, so the tunnel must run on the same machine. In Docker, use host networking.
+- It only accepts messages on a secret path, stored in `diagral-eone-webhook.json` (mode 600). Diagral messages are not known to be signed, so this path is the only protection: someone who knew it could raise a false alert, but could not arm or disarm the alarm.
+- Diagral accepts **one address per alarm**. If another tool (such as Home Assistant) already uses it, the plugin leaves it alone unless you enable "Replace an existing subscription".
+- Disabling the option and restarting removes the subscription. Do this before uninstalling the plugin.
+- Codes shown as a triggered alarm: 1130 (intrusion), 1139 (confirmed intrusion) and 1141 (confirmed pre-alarm).
 
 ## How it works
 
@@ -56,11 +80,11 @@ The plugin does **not** tell Apple Home when the alarm goes off. Home only shows
 
 ## Privacy
 
-The plugin only talks to the Diagral cloud (`appv3.tt-monitor.com`). No analytics, no tracking.
+The plugin only talks to the Diagral cloud (`appv3.tt-monitor.com`). If you enable intrusion alerts, Diagral also sends its notifications through the tunnel you chose. No analytics, no tracking.
 
 ## Not covered yet
 
-Triggered alarm reporting, webhooks (push updates), anomalies, sensors, arming by group.
+Anomalies, sensors, arming by group.
 
 ## License
 

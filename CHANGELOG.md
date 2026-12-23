@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New option, off by default: intrusion alerts. A triggered alarm is shown in Apple Home until it is disarmed. It needs a public HTTPS address, for example through a tunnel: see the README.
+- With this option, arming or disarming from the Diagral app shows up in Home without waiting for the next poll.
+
 ## 0.1.7
 
 - Polling interval is now limited to 3600 seconds (settings form and code). Larger values overflowed the timer and made the plugin poll continuously.

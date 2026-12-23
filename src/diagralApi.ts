@@ -9,6 +9,8 @@ export interface AlarmConfiguration {
   partialGroup1?: number[];
   partialGroup2?: number[];
 }
+/** `url` is where Diagral sends its notifications. */
+export interface WebhookSubscription { url: string }
 export type SystemAction = 'start' | 'stop' | 'presence' | 'partial_start_1' | 'partial_start_2';
 
 export class DiagralApiError extends Error {
@@ -95,5 +97,32 @@ export class DiagralApi {
   }
   disableGroups(groups: number[]): Promise<SystemStatus> {
     return this.statusCall('POST', `systems/${this.c.serialId}/disable_group`, { groups });
+  }
+
+  // ---- webhook subscription (one per alarm) ----
+  private webhookPath(): string { return `webhooks/${this.c.serialId}/subscription`; }
+  private webhookBody(url: string) {
+    return { webhook_url: url, subscribe_to_anomaly: false, subscribe_to_alert: true, subscribe_to_state: true };
+  }
+
+  /** Returns undefined when the alarm has no subscription, which the API reports as an error. */
+  async getWebhook(): Promise<WebhookSubscription | undefined> {
+    try {
+      const r = await this.request<any>('GET', this.webhookPath(), this.signed(false));
+      const url = r?.webhook_url ?? r?.webhookUrl;
+      return url ? { url } : undefined;
+    } catch (e) {
+      if (e instanceof DiagralApiError && (e.status === 404 || /no subscription/i.test(e.message))) return undefined;
+      throw e;
+    }
+  }
+  async createWebhook(url: string): Promise<void> {
+    await this.request('POST', this.webhookPath(), this.signed(false), this.webhookBody(url));
+  }
+  async updateWebhook(url: string): Promise<void> {
+    await this.request('PUT', this.webhookPath(), this.signed(false), this.webhookBody(url));
+  }
+  async deleteWebhook(): Promise<void> {
+    await this.request('DELETE', this.webhookPath(), this.signed(false));
   }
 }

@@ -159,6 +159,41 @@
             ]
           }
         ]
+      },
+      "webhookEnabled": {
+        "title": "Intrusion alerts",
+        "type": "boolean",
+        "default": false,
+        "description": "Shows a triggered alarm in Apple Home. Diagral must be able to reach this machine over HTTPS, for example through Tailscale Funnel: see the README. Keep the siren and the Diagral app as your main alert."
+      },
+      "webhookUrl": {
+        "title": "Public HTTPS address",
+        "type": "string",
+        "placeholder": "https://pi.example.ts.net",
+        "description": "Address of your tunnel. The plugin adds a secret path to it and registers it at Diagral.",
+        "condition": {
+          "functionBody": "return model.webhookEnabled === true;"
+        }
+      },
+      "webhookPort": {
+        "title": "Local port (1024 to 65535)",
+        "type": "integer",
+        "default": 18581,
+        "minimum": 1024,
+        "maximum": 65535,
+        "description": "Port to publish with your tunnel. Never publish the Homebridge UI port (8581).",
+        "condition": {
+          "functionBody": "return model.webhookEnabled === true;"
+        }
+      },
+      "webhookReplace": {
+        "title": "Replace an existing subscription",
+        "type": "boolean",
+        "default": false,
+        "description": "Diagral accepts one address per alarm. Enable this only to take over from another tool, such as Home Assistant, which will then stop receiving notifications.",
+        "condition": {
+          "functionBody": "return model.webhookEnabled === true;"
+        }
       }
     },
     "required": [
