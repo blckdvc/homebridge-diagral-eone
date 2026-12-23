@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - New option, off by default: intrusion alerts. A triggered alarm is shown in Apple Home until it is disarmed. It needs a public HTTPS address, for example through a tunnel: see the README.
 - With this option, arming or disarming from the Diagral app shows up in Home without waiting for the next poll.
