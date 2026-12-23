@@ -1,5 +1,7 @@
 # @blckdvc/homebridge-diagral-eone
 
+[![verified-by-homebridge](https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59&style=flat)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
+
 Homebridge plugin for **Diagral e-One** alarms (box **DIAG56AAX**), exposed in Apple Home as a security system. It talks to the official Diagral cloud API (the same one used by [`pydiagral`](https://github.com/mguyard/pydiagral)).
 
 > Independent project, not affiliated with Diagral. An alarm is a security device: use at your own risk.
