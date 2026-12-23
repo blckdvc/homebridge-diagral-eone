@@ -2,7 +2,12 @@ import type { API, Characteristic, DynamicPlatformPlugin, Logger, PlatformAccess
 import { existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { DiagralApi, AlarmConfiguration, SystemAction, SystemStatus } from './diagralApi';
-import { PLATFORM_NAME, PLUGIN_NAME, pollSeconds } from './settings';
+import { PLATFORM_NAME, PLUGIN_NAME, pollSeconds, webhookPort } from './settings';
+import {
+  DiagralNotification, WebhookReceiver, loadState, newState, publicOrigin, saveState, subscribe, unsubscribe, webhookUrl,
+} from './webhook';
+
+const WEBHOOK_RETRY_MS = 5 * 60_000;
 
 type ArmMode = 'start' | 'presence' | 'partial_start_1' | 'partial_start_2' | 'none';
 
@@ -14,6 +19,7 @@ interface DiagralConfig extends PlatformConfig {
   stayMode?: ArmMode;   // HomeKit "Home"
   awayMode?: ArmMode;   // HomeKit "Away"
   nightMode?: ArmMode;  // HomeKit "Night"
+  webhookEnabled?: boolean; webhookUrl?: string; webhookPort?: number; webhookReplace?: boolean;
 }
 
 export class DiagralPlatform implements DynamicPlatformPlugin {
@@ -28,12 +34,20 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
   private timer?: NodeJS.Timeout;
   private retry?: NodeJS.Timeout;
   private serial = '';
+  private accessory?: PlatformAccessory;
+  private receiver?: WebhookReceiver;
+  private webhookRetry?: NodeJS.Timeout;
+  private statusRefresh?: NodeJS.Timeout;
 
   constructor(private readonly log: Logger, private readonly config: DiagralConfig, private readonly hap: API) {
     this.Service = hap.hap.Service;
     this.Char = hap.hap.Characteristic;
     hap.on('didFinishLaunching', () => { void this.boot(); });
-    hap.on('shutdown', () => { if (this.timer) clearInterval(this.timer); if (this.retry) clearTimeout(this.retry); });
+    hap.on('shutdown', () => {
+      if (this.timer) clearInterval(this.timer);
+      for (const t of [this.retry, this.webhookRetry, this.statusRefresh]) if (t) clearTimeout(t);
+      this.receiver?.close();
+    });
   }
 
   configureAccessory(accessory: PlatformAccessory): void { this.cached.push(accessory); }
@@ -80,6 +94,92 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
     }
     const every = pollSeconds(this.config.pollInterval);
     this.timer = setInterval(() => this.refresh().catch((e) => { if (!this.pinRejected(e)) this.log.warn('Refresh failed:', e.message); }), every * 1000);
+    await this.startWebhook(api);
+  }
+
+  // ---- intrusion alerts ----------------------------------------------------------------
+  private webhookFile(): string { return join(this.hap.user.storagePath(), 'diagral-eone-webhook.json'); }
+
+  /** Never throws: arming, disarming and polling must keep working without the alerts. */
+  private async startWebhook(api: DiagralApi): Promise<void> {
+    try {
+      if (!this.config.webhookEnabled) { await this.removeSubscription(api); return; }
+      const origin = publicOrigin(this.config.webhookUrl);
+      const port = webhookPort(this.config.webhookPort);
+      if (!origin) { this.log.error('Intrusion alerts are off: the public address must start with https://'); return; }
+      if (!port) { this.log.error('Intrusion alerts are off: the local port must be between 1024 and 65535.'); return; }
+
+      const state = loadState(this.webhookFile()) ?? newState();
+      saveState(this.webhookFile(), state);
+      const receiver = new WebhookReceiver(state.secret, (n) => this.onNotification(n));
+      await receiver.listen(port);
+      this.receiver = receiver;
+      this.log.info(`Intrusion alerts: listening on 127.0.0.1:${port}.`);
+      await this.registerSubscription(api, origin, state.secret);
+    } catch (e: any) {
+      this.log.error('Intrusion alerts could not be started:', e?.message ?? e);
+    }
+  }
+
+  private async registerSubscription(api: DiagralApi, origin: string, secret: string): Promise<void> {
+    const url = webhookUrl(origin, secret);
+    try {
+      const { conflict } = await subscribe(api, url, loadState(this.webhookFile())?.url, this.config.webhookReplace === true);
+      if (conflict) {
+        this.log.error(`Intrusion alerts are off: Diagral already sends its notifications to ${conflict}, probably for another tool. `
+          + 'Only one address is allowed per alarm: enable "Replace an existing subscription" to use this plugin instead.');
+        return;
+      }
+      saveState(this.webhookFile(), { secret, url });
+      this.log.info(`Intrusion alerts: Diagral will notify ${origin}.`);
+    } catch (e: any) {
+      // The answer may quote the address, whose path is a secret.
+      const message = String(e?.message ?? e).replaceAll(secret, '***');
+      const permanent = e?.status >= 400 && e?.status < 500 && e?.status !== 408 && e?.status !== 429;
+      this.log.error(`Intrusion alerts: subscription failed${permanent ? '' : ', retrying in 5 minutes'}:`, message);
+      if (!permanent) {
+        this.webhookRetry = setTimeout(() => { void this.registerSubscription(api, origin, secret); }, WEBHOOK_RETRY_MS);
+      }
+    }
+  }
+
+  private async removeSubscription(api: DiagralApi): Promise<void> {
+    const state = loadState(this.webhookFile());
+    if (!state?.url) return;
+    try {
+      await unsubscribe(api, state.url);
+      saveState(this.webhookFile(), { secret: state.secret });
+      this.log.info('Intrusion alerts are disabled: the Diagral subscription was removed.');
+    } catch (e: any) {
+      const message = String(e?.message ?? e).replaceAll(state.secret, '***');
+      this.log.warn('The Diagral subscription could not be removed, will retry at next start:', message);
+    }
+  }
+
+  private onNotification(n: DiagralNotification): void {
+    const text = `Diagral notification ${n.code}${n.description ? ` (${n.description})` : ''}`;
+    if (n.kind === 'intrusion') {
+      this.log.warn(`${text}: alarm triggered.`);
+      this.setTriggered(true);
+      this.lastCurrent = this.Char.SecuritySystemCurrentState.ALARM_TRIGGERED;
+      this.service?.updateCharacteristic(this.Char.SecuritySystemCurrentState, this.lastCurrent);
+      return;
+    }
+    this.log.info(text);
+    if (n.kind !== 'status' || this.statusRefresh) return;
+    // Several messages can arrive together: read the status once.
+    this.statusRefresh = setTimeout(() => {
+      this.statusRefresh = undefined;
+      this.refresh().catch((e) => { if (!this.pinRejected(e)) this.log.warn('Refresh failed:', e.message); });
+    }, 1000);
+  }
+
+  /** Stored with the accessory, so that a triggered alarm is still shown after a restart. */
+  private isTriggered(): boolean { return this.accessory?.context.triggered === true; }
+  private setTriggered(value: boolean): void {
+    if (!this.accessory || this.isTriggered() === value) return;
+    this.accessory.context.triggered = value;
+    this.hap.updatePlatformAccessories([this.accessory]);
   }
 
   /**
@@ -111,6 +211,7 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
       acc = new this.hap.platformAccessory(this.config.name ?? 'Alarme Diagral', uuid);
       this.hap.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
     }
+    this.accessory = acc;
     acc.getService(this.Service.AccessoryInformation)!
       .setCharacteristic(this.Char.Manufacturer, 'Diagral')
       .setCharacteristic(this.Char.Model, 'e-One')
@@ -123,7 +224,8 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
     svc.getCharacteristic(T)
       .onGet(() => this.lastTarget ?? T.DISARM)
       .onSet((v) => this.onSetTarget(Number(v)));
-    svc.getCharacteristic(this.Char.SecuritySystemCurrentState).onGet(() => this.lastCurrent ?? this.Char.SecuritySystemCurrentState.DISARMED);
+    svc.getCharacteristic(this.Char.SecuritySystemCurrentState).onGet(() => this.lastCurrent
+      ?? (this.isTriggered() ? this.Char.SecuritySystemCurrentState.ALARM_TRIGGERED : this.Char.SecuritySystemCurrentState.DISARMED));
     this.service = svc;
   }
 
@@ -178,7 +280,11 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
   }
 
   private apply(st: SystemStatus): void {
-    const { current, target } = this.mapStatus(st);
+    const mapped = this.mapStatus(st);
+    const target = mapped.target;
+    // The status never says that the alarm was triggered: keep showing it until the alarm is disarmed.
+    if (st.status === 'OFF') this.setTriggered(false);
+    const current = this.isTriggered() ? this.Char.SecuritySystemCurrentState.ALARM_TRIGGERED : mapped.current;
     this.lastCurrent = current; this.lastTarget = target;
     this.service?.updateCharacteristic(this.Char.SecuritySystemCurrentState, current);
     this.service?.updateCharacteristic(this.Char.SecuritySystemTargetState, target);
