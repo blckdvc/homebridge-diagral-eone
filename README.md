@@ -41,10 +41,14 @@ The plugin does nothing until it is configured.
 
 Each mode can be reassigned or disabled.
 
+## No intrusion alerts
+
+The plugin does **not** tell Apple Home when the alarm goes off. Home only shows the armed or disarmed state, and you will get no HomeKit notification for an intrusion. Keep relying on the Diagral e-One app, the siren and your remote monitoring for alerts.
+
 ## How it works
 
 - Requests are signed with HMAC-SHA256 of `timestamp.serial.apiKey`.
-- State is refreshed by **polling** (60 s by default, 15 s minimum). The Diagral cloud is rate limited: do not go too low.
+- State is refreshed by **polling** (60 s by default, from 15 s to 3600 s). The Diagral cloud is rate limited: do not go too low.
 - During the exit delay (`TEMPO_GROUP`), the target state is armed and the current state changes only when the delay ends.
 - If Diagral rejects the PIN code, the plugin stops every call until Homebridge restarts. Repeated wrong codes lock the alarm for several minutes, so fix the PIN before restarting.
 - If the box cannot be reached, the plugin keeps retrying at the polling interval.
@@ -56,7 +60,7 @@ The plugin only talks to the Diagral cloud (`appv3.tt-monitor.com`). No analytic
 
 ## Not covered yet
 
-Webhooks (push updates), anomalies, sensors, arming by group.
+Triggered alarm reporting, webhooks (push updates), anomalies, sensors, arming by group.
 
 ## License
 
