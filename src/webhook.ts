@@ -96,7 +96,8 @@ export class WebhookReceiver {
   private readonly server: Server;
   private readonly expected: Buffer;
 
-  constructor(secret: string, private readonly onNotification: (n: DiagralNotification) => void) {
+  constructor(secret: string, private readonly onNotification: (n: DiagralNotification) => void,
+    private readonly onUnknown: () => void = () => { /* ignored */ }) {
     this.expected = this.digest(PATH_PREFIX + secret);
     this.server = createServer({ requestTimeout: 10_000, headersTimeout: 10_000 }, (req, res) => this.handle(req, res));
     this.server.maxConnections = 50;
@@ -142,8 +143,10 @@ export class WebhookReceiver {
     req.on('end', () => {
       if (res.headersSent) return;
       const n = parseNotification(Buffer.concat(chunks).toString('utf8'));
-      this.reply(res, n ? 200 : 400);
+      // Diagral checks the address with a test message before accepting the subscription, and refuses it on an error.
+      this.reply(res, 200);
       if (n) this.onNotification(n);
+      else this.onUnknown();
     });
   }
 }
