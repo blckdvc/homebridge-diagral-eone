@@ -111,7 +111,8 @@ export class DiagralPlatform implements DynamicPlatformPlugin {
 
       const state = loadState(this.webhookFile()) ?? newState();
       saveState(this.webhookFile(), state);
-      const receiver = new WebhookReceiver(state.secret, (n) => this.onNotification(n));
+      const receiver = new WebhookReceiver(state.secret, (n) => this.onNotification(n),
+        () => this.log.info('Intrusion alerts: message without an alarm code received (Diagral sends one to check the address).'));
       await receiver.listen(port);
       this.receiver = receiver;
       this.log.info(`Intrusion alerts: listening on 127.0.0.1:${port}.`);

@@ -42,7 +42,8 @@ test('the receiver only accepts a POST on the secret path', async () => {
     assert.equal(await send('/', 'POST', body), 404);
     assert.equal(await send('/diagral/wrong', 'POST', body), 404);
     assert.equal(await send('/diagral/s3cret', 'GET'), 404);
-    assert.equal(await send('/diagral/s3cret', 'POST', 'nope'), 400);
+    // Whatever the test message Diagral sends to check the address, it must be accepted.
+    for (const check of [undefined, '', '{}', 'nope']) assert.equal(await send('/diagral/s3cret', 'POST', check), 200);
     assert.equal(await send('/diagral/s3cret', 'POST', 'x'.repeat(20_000)), 413);
     assert.deepEqual(seen, []);
     assert.equal(await send('/diagral/s3cret', 'POST', body), 200);
@@ -116,7 +117,13 @@ test('an intrusion is shown until the alarm is disarmed, even after a restart', 
       if (cloud.webhookFails) return json({ detail: 'forbidden' }, 403);
       if (init.method === 'GET' && !cloud.webhook) return json({ detail: `There is no subscription for ${SERIAL}` }, 400);
       if (init.method === 'DELETE') cloud.webhook = undefined;
-      else if (init.method !== 'GET') cloud.webhook = JSON.parse(init.body).webhook_url;
+      else if (init.method !== 'GET') {
+        // Like the real cloud: the address is called first, and refused unless it answers 200.
+        const target = JSON.parse(init.body).webhook_url;
+        const { status } = await realFetch(`http://127.0.0.1:${port}${new URL(target).pathname}`, { method: 'POST', body: '{}' });
+        if (status !== 200) return json({ detail: `Webhook endpoint answered ${status}` }, 422);
+        cloud.webhook = target;
+      }
       return json({ webhook_url: cloud.webhook });
     }
     if (url.endsWith('/stop')) cloud.status = 'OFF';

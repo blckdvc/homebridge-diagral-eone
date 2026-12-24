@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fix: intrusion alerts could not be enabled ("Webhook endpoint answered 400"). Diagral sends a test message to check the address, and the plugin now accepts it.
+
 ## 0.2.0
 
 - New option, off by default: intrusion alerts. A triggered alarm is shown in Apple Home until it is disarmed. It needs a public HTTPS address, for example through a tunnel: see the README.
